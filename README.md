@@ -111,3 +111,7 @@ npm run dev
 - **跨域如何处理？**
   - 开发环境后端允许所有跨域（见 `backend/main.py`），生产请改为白名单
 
+
+
+该checkin函数参考自[YingmoY/Apparition](https://github.com/YingmoY/Apparition)
+
