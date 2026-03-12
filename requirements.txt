@@ -1,0 +1,14 @@
+fastapi
+uvicorn[standard]
+SQLAlchemy
+alembic
+passlib[bcrypt]
+python-jose[cryptography]
+email-validator
+pydantic[email]
+aiosmtplib
+APScheduler
+playwright
+python-dotenv
+pymysql
+redis

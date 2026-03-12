@@ -1,0 +1,12 @@
+# 忽略包含密码的配置文件
+config.json
+secret.py
+.env
+
+# 忽略系统自动生成的文件 (例如 Mac 的 DS_Store)
+.DS_Store
+
+# 忽略依赖文件夹 (例如 Node.js 或 Python 的虚拟环境)
+node_modules/
+venv/
+__pycache__/
