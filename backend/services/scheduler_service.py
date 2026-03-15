@@ -35,8 +35,8 @@ async def task_job(task_id: int):
         user_email = task.user.email 
         cookies = task.cookies
         # Decimal 转 float，防止 JSON 序列化或 Playwright 报错
-        latitude = float(task.latitude) if task.latitude is not None else 0.0
-        longitude = float(task.longitude) if task.longitude is not None else 0.0
+        latitude = float(task.latitude) if task.latitude is not None else float(os.getenv("DEFAULT_LATITUDE", 0.0))
+        longitude = float(task.longitude) if task.longitude is not None else float(os.getenv("DEFAULT_LONGITUDE", 0.0))
         
     if not cookies:
         logger.warning(f"任务 {task_id} ({input_text}) 缺少 Cookies，跳过执行")

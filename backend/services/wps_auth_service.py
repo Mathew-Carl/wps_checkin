@@ -42,10 +42,16 @@ class WPSAuthService:
             try:
                 self.playwright = await async_playwright().start()
                 # 启动浏览器 (headless=True 无头模式，服务器运行必选)
-                self.browser = await self.playwright.chromium.launch(headless=True)
+                self.browser = await self.playwright.chromium.launch(headless=True,args=[
+            '--lang=zh-CN',                  # 强制浏览器底层使用中文
+            '--accept-lang=zh-CN,zh;q=0.9'   # 强制底层请求头
+        ])
                 # 创建上下文，模拟真实用户 User-Agent
+# 创建上下文，模拟真实用户 User-Agent，并强制锁定中文和时区
                 self.context = await self.browser.new_context(
-                    user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+                    user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+                    locale="zh-CN",              # ⭐ 核心：强制告诉 WPS 服务器我要看中文，覆盖 Ubuntu 的 en_US
+                    timezone_id="Asia/Shanghai"  # ⭐ 稳妥起见：绑定上海时区，防止前端 JS 校验时区异常
                 )
                 self.page = await self.context.new_page()
             except Exception:

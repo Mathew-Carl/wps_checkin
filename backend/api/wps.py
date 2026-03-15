@@ -48,7 +48,7 @@ async def wait_for_wps_login(user_id: int, wps_auth: WPSAuthService):
             logger.info(f"用户 {user.email} 的 WPS Cookie 已保存到数据库")
 
         get_redis_client().set(f"{user_id}:status", "success", ex=120)
-
+        logger.info(f"用户 {user.email} 的 打卡状态已录入redis")
     except Exception as e:
         logger.error(f"等待 WPS 登录时发生错误: {e}")
         get_redis_client().set(f"{user_id}:status", "failed", ex=120)
@@ -103,7 +103,7 @@ async def check_login(token: str = Depends(oauth2_scheme)):
         raise HTTPException(status_code=401, detail="访问令牌已过期")
 
     user_id = int(payload["sub"])
-
+    logger.info(f"正在查询用户{user_id}的登录状态: {get_redis_client().get(f'{user_id}:status')}")
     status = get_redis_client().get(f"{user_id}:status")
     if not status:
         return {

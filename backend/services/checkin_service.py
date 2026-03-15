@@ -1,5 +1,5 @@
 import json, logging, asyncio
-from playwright.async_api import async_playwright, BrowserContext, Page
+from playwright.async_api import async_playwright, BrowserContext, Page, TimeoutError as PlaywrightTimeoutError
 from dotenv import load_dotenv
 import os
 from pathlib import Path
@@ -8,6 +8,21 @@ load_dotenv(Path(__file__).parent.parent.parent / ".env")
 TARGET_URL = os.getenv("TARGET_URL")
 
 logger = logging.getLogger(__name__)
+
+
+def convert_cookies_to_playwright(cookies: list) -> list:
+    """
+    修正 kdocs.cn 域名以及语言显示
+    """
+
+    for c in cookies:
+        if c.get("domain") == ".wps.cn":
+            c["domain"] = ".kdocs.cn"
+        if c.get("name") == "lang":
+            c["value"] = "zh-CN"
+    return cookies
+
+
 
 class LoginExpiredException(Exception):
     """自定义异常：登录已过期"""
@@ -31,16 +46,18 @@ async def checkin_service(
 ) -> bool:
     async with async_playwright() as p:
         # 启动浏览器（有头模式用于调试）
-        browser = await p.chromium.launch(headless=True)
+        browser = await p.chromium.launch(headless=False,args=[
+                        '--lang=zh-CN',                  # 强制浏览器底层使用中文
+                        '--accept-lang=zh-CN,zh;q=0.9'   # 强制底层请求头
+                    ])
 
         # 创建浏览器上下文，设置地理位置和中文环境
         context = await browser.new_context(
-            user_agent="Mozilla/5.0 (iPhone; CPU iPhone OS 15_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/15.0 Mobile/15E148 Safari/604.1",
+            user_agent="Mozilla/5.0 (Linux; Android 14; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Mobile Safari/537.36",
             geolocation={"latitude": latitude, "longitude": longitude},
-            permissions=["geolocation"],
             locale="zh-CN",
             timezone_id="Asia/Shanghai",
-            viewport={"width": 375, "height": 812},  # iPhone X 尺寸
+            permissions=["geolocation"],
             extra_http_headers={
                 'Accept-Language': 'zh-CN,zh;q=0.9,en;q=0.8',
                 'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8',
@@ -49,7 +66,8 @@ async def checkin_service(
 
         try:
             # 添加 Cookie
-            await context.add_cookies(cookies)
+            playwright_cookies = convert_cookies_to_playwright(cookies)
+            await context.add_cookies(playwright_cookies)
 
             # 打开页面
             page = await context.new_page()
@@ -64,6 +82,8 @@ async def checkin_service(
             # 检查是否需要登录（页面可能跳转到登录页）
             current_url = page.url
 
+
+
             #抛出异常给上层接收方便处理,进行通知并转换当前cookie状态提示为失效
             if "account.wps.cn" in current_url or "login" in current_url.lower():
                 logger.error("Cookie 已失效，需要重新登录")
@@ -73,11 +93,21 @@ async def checkin_service(
             # 等待页面完全加载
             await page.wait_for_load_state("networkidle")
 
-            finishlocator = page.locator("text=此打卡周期内仅可提交一次，无法继续打卡")
+            loginlocator = page.locator("text=一键登录")
+            try:
+                await loginlocator.wait_for(state="visible", timeout=3000)
+                logging.info("检查到一键登录按钮,准备点击")
+                await loginlocator.click()
+            except PlaywrightTimeoutError:
+                logger.info("3秒内未检测到‘需登录’提示，继续执行打卡流程")
             
-            if finishlocator.wait_for(state="visible", timeout=3000):
+            finishlocator = page.locator("text=此打卡周期内仅可提交一次，无法继续打卡")
+            try:
+                await finishlocator.wait_for(state="visible", timeout=3000)
                 logger.info("检测到打卡已经执行过了，无法继续打卡")
                 raise CheckinAlreadyDoneException("此打卡周期内仅可提交一次，无法继续打卡")
+            except PlaywrightTimeoutError:
+                logger.info("3秒内未检测到‘已打卡’提示，继续执行打卡流程")
             
             # 执行打卡流程
             success = await fill_and_submit_form(page, input_name)
@@ -131,18 +161,15 @@ async def fill_and_submit_form(page: Page, input_name: str) -> bool:
 
         # 等待并点击打卡按钮
         logger.info("等待并点击打卡按钮...")
+
         circle_button_selector = ".src-pages-clock-components-common-clock-button-circle-index__container"
         await page.wait_for_selector(circle_button_selector, timeout=15000)
         button_circle = page.locator(circle_button_selector)
         await button_circle.click()
 
-        # 等待点击后的响应
-        await asyncio.sleep(2)
-
-        # 检查是否打卡成功（等待最多3秒）
         try:
-            success_text = page.locator("text=打卡成功")
-            await success_text.wait_for(state="visible", timeout=3000)
+            success_text = page.locator("text=打卡成功").first
+            await success_text.wait_for(state="visible", timeout=5000)
             logger.info("打卡成功")
             return True
         except:
